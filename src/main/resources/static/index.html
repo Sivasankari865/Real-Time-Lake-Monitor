@@ -1,0 +1,144 @@
+<!-- This is the user interface with the Red Alert feature. -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chembarambakkam Lake - Real-Time Water Level</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 font-sans antialiased">
+
+    <div class="container mx-auto p-4 md:p-8 max-w-4xl">
+
+        <!-- The Red Alert Banner (initially hidden) -->
+        <div id="alert-banner" class="hidden bg-red-600 text-white text-center font-bold p-4 rounded-lg mb-8 shadow-lg">
+            RED ALERT: INFLOW IS CRITICALLY HIGH!
+        </div>
+
+        <header class="mb-8 text-center">
+            <h1 class="text-4xl font-bold text-gray-800">Chembarambakkam Lake Monitor</h1>
+            <p class="text-gray-600 mt-2">Real-time dashboard for water level, inflow, and outflow.</p>
+        </header>
+
+        <div class="bg-white p-6 rounded-lg shadow-md mb-8">
+            <h2 class="text-2xl font-semibold mb-4 text-gray-700">Submit a New Reading</h2>
+            <form id="reading-form">
+                <div class="grid md:grid-cols-3 gap-4 mb-4">
+                    <div>
+                        <label for="waterLevel" class="block text-gray-700 font-medium mb-2">Water Level (ft)</label>
+                        <input type="number" step="0.1" id="waterLevel" class="w-full px-4 py-2 border rounded-lg" required>
+                    </div>
+                    <div>
+                        <label for="inflow" class="block text-gray-700 font-medium mb-2">Inflow (cusecs)</label>
+                        <input type="number" id="inflow" class="w-full px-4 py-2 border rounded-lg" required>
+                    </div>
+                    <div>
+                        <label for="outflow" class="block text-gray-700 font-medium mb-2">Outflow (cusecs)</label>
+                        <input type="number" id="outflow" class="w-full px-4 py-2 border rounded-lg" required>
+                    </div>
+                </div>
+                <div class="flex justify-end">
+                    <button type="submit" class="px-6 py-2 bg-blue-600 text-white font-semibold rounded-lg hover:bg-blue-700">
+                        Submit Reading
+                    </button>
+                </div>
+            </form>
+        </div>
+
+        <div>
+            <h2 class="text-2xl font-semibold mb-4 text-gray-700">Latest Readings</h2>
+            <div class="bg-white rounded-lg shadow-md overflow-hidden">
+                <table class="min-w-full">
+                    <thead class="bg-gray-200">
+                        <tr>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-600 uppercase tracking-wider">Timestamp</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-600 uppercase tracking-wider">Water Level (ft)</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-600 uppercase tracking-wider">Inflow (cusecs)</th>
+                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-600 uppercase tracking-wider">Outflow (cusecs)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="readings-table-body" class="bg-white divide-y divide-gray-200">
+                        <!-- Data will be inserted here by JavaScript -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_URL = 'http://localhost:8082/api/water-levels';
+        const form = document.getElementById('reading-form');
+        const tableBody = document.getElementById('readings-table-body');
+        const alertBanner = document.getElementById('alert-banner');
+        const INFLOW_ALERT_THRESHOLD = 3000; // The inflow level that triggers the alert
+
+        async function fetchAndDisplayReadings() {
+            try {
+                const response = await fetch(API_URL);
+                const readings = await response.json();
+                
+                tableBody.innerHTML = '';
+                
+                const sortedReadings = readings.sort((a, b) => new Date(b.readingTimestamp) - new Date(a.readingTimestamp));
+
+                // Check the latest reading to decide if the main alert banner should be shown
+                if (sortedReadings.length > 0 && sortedReadings[0].inflowCusecs >= INFLOW_ALERT_THRESHOLD) {
+                    alertBanner.classList.remove('hidden'); // Show the alert
+                } else {
+                    alertBanner.classList.add('hidden'); // Hide the alert
+                }
+
+                sortedReadings.forEach(reading => {
+                    const row = document.createElement('tr');
+                    
+                    // Add a red background to any table row that is in an alert state
+                    if (reading.inflowCusecs >= INFLOW_ALERT_THRESHOLD) {
+                        row.classList.add('bg-red-100', 'font-bold', 'text-red-800');
+                    }
+                    
+                    const timestamp = new Date(reading.readingTimestamp).toLocaleString('en-IN', {
+                        dateStyle: 'medium',
+                        timeStyle: 'short'
+                    });
+
+                    row.innerHTML = `
+                        <td class="px-6 py-4 whitespace-nowrap">${timestamp}</td>
+                        <td class="px-6 py-4 whitespace-nowrap">${reading.waterLevelInFeet.toFixed(2)}</td>
+                        <td class="px-6 py-4 whitespace-nowrap">${reading.inflowCusecs}</td>
+                        <td class="px-6 py-4 whitespace-nowrap">${reading.outflowCusecs}</td>
+                    `;
+                    tableBody.appendChild(row);
+                });
+            } catch (error) {
+                console.error('Error fetching readings:', error);
+                tableBody.innerHTML = `<tr><td colspan="4" class="text-center text-red-500 p-4">Failed to load data. Is the server running?</td></tr>`;
+            }
+        }
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const readingData = {
+                waterLevelInFeet: parseFloat(document.getElementById('waterLevel').value),
+                inflowCusecs: parseInt(document.getElementById('inflow').value),
+                outflowCusecs: parseInt(document.getElementById('outflow').value)
+            };
+
+            try {
+                await fetch(API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(readingData)
+                });
+                form.reset();
+                await fetchAndDisplayReadings();
+            } catch (error) {
+                console.error('Error submitting reading:', error);
+                alert('Could not submit the reading.');
+            }
+        });
+
+        document.addEventListener('DOMContentLoaded', fetchAndDisplayReadings);
+    </script>
+</body>
+</html>
